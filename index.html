@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Сержан: Бояу ойыны</title>
+    <!-- Tailwind CSS CDN арқылы -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Қате кезіндегі дірілдеу анимациясы */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+        .shake { animation: shake 0.4s ease-in-out; }
+        
+        body { background-color: #0f172a; color: #f8fafc; overflow-x: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        canvas { 
+            cursor: pointer; 
+            touch-action: none; 
+            box-shadow: 0 0 50px rgba(16, 185, 129, 0.2);
+            border-radius: 1.5rem;
+            max-width: 100%;
+            height: auto;
+            background-color: white;
+        }
+        .modal-bg {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(12px);
+            z-index: 50;
+            align-items: center;
+            justify-content: center;
+        }
+        .hint-text {
+            color: #fbbf24;
+            font-size: 0.875rem;
+            margin-top: 0.5rem;
+            font-weight: bold;
+        }
+        #success-msg {
+            display: none;
+            position: fixed;
+            top: 20px;
+            background: #10b981;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-weight: bold;
+            z-index: 100;
+            color: white;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center p-4 min-h-screen">
+
+    <!-- Сәтті орындау хабарламасы -->
+    <div id="success-msg">Дұрыс! Боялды. ✅</div>
+
+    <!-- Тақырып пен Прогресс -->
+    <div class="max-w-4xl w-full text-center mb-6 mt-4">
+        <h1 class="text-2xl md:text-3xl font-black text-blue-400 uppercase tracking-tight mb-2">
+            5-сынып. Қазақ әдебиеті. Т.Нұрмағанбетов.
+        </h1>
+        <h2 class="text-xl md:text-2xl font-bold text-emerald-400 mb-4 uppercase">
+            "Анасын сағынған бала" — Сержан бейнесі
+        </h2>
+        
+        <div class="flex items-center justify-center gap-6 mb-4">
+            <div class="bg-slate-800 px-8 py-3 rounded-2xl border border-slate-700 shadow-xl">
+                <span class="text-xs uppercase font-bold text-slate-500 block mb-1">Орындалған тапсырмалар:</span>
+                <span id="score" class="text-3xl font-black text-emerald-400">0 / 20</span>
+            </div>
+        </div>
+        <p class="text-slate-400 text-sm italic">Детальдарды басып (беті, шашы, киімі), оларды бояңыз!</p>
+    </div>
+
+    <!-- Canvas алаңы -->
+    <div class="relative group mb-8">
+        <canvas id="paintCanvas"></canvas>
+        <div id="loader" class="absolute inset-0 flex items-center justify-center bg-slate-900 rounded-3xl">
+            <div class="text-center">
+                <div class="inline-block w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+                <p class="text-slate-400 font-bold">Сурет жүктелуде...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Тапсырма модаль терезесі -->
+    <div id="modal" class="modal-bg p-4">
+        <div id="modalContent" class="bg-slate-900 border border-slate-700 p-8 rounded-[2.5rem] max-w-md w-full shadow-2xl transition-all">
+            <div class="text-center mb-6">
+                <span class="bg-blue-900/50 text-blue-400 px-6 py-1 rounded-full text-xs font-black uppercase tracking-widest border border-blue-700/50">Тапсырма</span>
+            </div>
+            <p id="questionText" class="text-xl font-bold text-white mb-6 text-center leading-relaxed"></p>
+            
+            <input type="text" id="answerInput" 
+                class="w-full bg-slate-800 border-2 border-slate-700 rounded-2xl p-4 mb-2 focus:border-emerald-500 outline-none text-center font-bold text-lg transition-all text-white" 
+                placeholder="Жауабын жазыңыз...">
+            
+            <div id="hintArea" class="hint-text text-center mb-6 h-6"></div>
+            
+            <div class="flex gap-4">
+                <button onclick="closeModal()" class="flex-1 py-4 text-slate-500 font-bold hover:text-slate-300 transition">Жабу</button>
+                <button onclick="checkAnswer()" class="flex-[2] py-4 bg-emerald-600 text-white font-bold rounded-2xl shadow-lg hover:bg-emerald-500 active:scale-95 transition-all">Тексеру</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('paintCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const modal = document.getElementById('modal');
+        const scoreDisplay = document.getElementById('score');
+        const answerInput = document.getElementById('answerInput');
+        const hintArea = document.getElementById('hintArea');
+        const successMsg = document.getElementById('success-msg');
+        
+        let solvedCount = 0;
+        let targetX = 0;
+        let targetY = 0;
+        let isProcessing = false;
+        let currentAttempts = 0;
+
+        // Команда бойынша нақты түстер
+        const SKIN_COLOR = '#FFDBAC';   // Телесный (Беті, қолы, аяғы)
+        const HAIR_COLOR = '#000000';   // Қара (Шашы)
+        const SHIRT_COLOR = '#FF0000';  // Қызыл (Футболка)
+        const SHORTS_COLOR = '#008000'; // Жасыл (Шорты)
+        const RANDOM_COLORS = ['#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#fb923c'];
+
+        // 20 сұрақ
+        const questions = [
+            { q: "Сержанның бала жүрегінде кімге деген үлкен сағыныш бар?", a: "анасына", type: 'skin' },
+            { q: "Бала жүзімдік астында кім туралы ән айтып отырды?", a: "анасы", type: 'skin' },
+            { q: "Сержанның анасының аты кім?", a: "күміскүл", type: 'skin' },
+            { q: "Сержанның тілі қандай екен?", a: "тәтті", type: 'skin' },
+            { q: "Баланың қуаныштан екі беті неге ұқсады?", a: "алмаға", type: 'skin' },
+            { q: "Баланың сағынышы мен мұңы қай кезде көзінен көрінді?", a: "жас тамшылағанда", type: 'skin' },
+            { q: "Ол күн ыстығынан қайда кірді?", a: "жүзім көлеңкесіне", type: 'hair' },
+            { q: "Бала Есмағамбеттен не істеуді өтінді?", a: "иіскеуді", type: 'hair' },
+            { q: "Есмағамбет ауылға неше жылдан кейін келді?", a: "төрт жыл", type: 'shirt' },
+            { q: "Ол таңертең неден түсті?", a: "пойыздан", type: 'shirt' },
+            { q: "Немере ағасының аты кім?", a: "балмағамбет", type: 'shirt' },
+            { q: "Сержанның футболкасы қандай?", a: "жаңа ақ", type: 'shirt' },
+            { q: "Баланың қолында не болды?", a: "күрек шелек", type: 'shorts' },
+            { q: "Сержан немен ойнап отырды?", a: "құммен", type: 'shorts' },
+            { q: "Күміскүл Алматыда қай жерде жұмыс істеді?", a: "базарда", type: 'shorts' },
+            { q: "Олар Алматыға (анасына) қай күні кетпекші?", a: "арғы күні", type: 'shorts' },
+            { q: "Баланың көйлегінде қандай сурет бар?", a: "қызыл гүлдер", type: 'other' },
+            { q: "Кастөмінің түсі мен сызығы қандай?", a: "қара ақ", type: 'other' },
+            { q: "Сержанның ойынша, әке-шешесі неліктен адасқан?", a: "базар үлкен", type: 'other' },
+            { q: "Есмағамбет баланы алып кетпесе, нендей сезімде болады?", a: "күнә", type: 'other' }
+        ];
+
+        const img = new Image();
+        img.crossOrigin = "Anonymous";
+        img.src = "https://tse2.mm.bing.net/th/id/OIP.UozcAmwIH1n70YoJessRiQHaNd?rs=1&pid=ImgDetMain&o=7&rm=3";
+
+        img.onload = () => {
+            const maxWidth = 500;
+            const ratio = img.naturalHeight / img.naturalWidth;
+            canvas.width = maxWidth;
+            canvas.height = maxWidth * ratio;
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            document.getElementById('loader').style.display = 'none';
+        };
+
+        canvas.addEventListener('click', (e) => {
+            if (solvedCount >= 20 || isProcessing) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            
+            targetX = Math.floor((e.clientX - rect.left) * scaleX);
+            targetY = Math.floor((e.clientY - rect.top) * scaleY);
+
+            const pixel = ctx.getImageData(targetX, targetY, 1, 1).data;
+            if (pixel[0] > 180 && pixel[1] > 180 && pixel[2] > 180) {
+                openModal();
+            }
+        });
+
+        function openModal() {
+            document.getElementById('questionText').innerText = questions[solvedCount].q;
+            answerInput.value = "";
+            hintArea.innerText = "";
+            currentAttempts = 0;
+            modal.style.display = 'flex';
+            answerInput.focus();
+        }
+
+        function closeModal() {
+            modal.style.display = 'none';
+        }
+
+        function showSuccess() {
+            successMsg.style.display = 'block';
+            setTimeout(() => { successMsg.style.display = 'none'; }, 2000);
+        }
+
+        function checkAnswer() {
+            const userVal = answerInput.value.toLowerCase().replace(/[.,!?;:]/g, "").trim();
+            const correctAns = questions[solvedCount].a.toLowerCase();
+
+            if (userVal.includes(correctAns) || (correctAns.includes(userVal) && userVal.length > 3)) {
+                let fillColor = '';
+                const type = questions[solvedCount].type;
+                
+                // Түсті нақты таңдау
+                if (type === 'skin') fillColor = SKIN_COLOR;
+                else if (type === 'hair') fillColor = HAIR_COLOR;
+                else if (type === 'shirt') fillColor = SHIRT_COLOR;
+                else if (type === 'shorts') fillColor = SHORTS_COLOR;
+                else fillColor = RANDOM_COLORS[solvedCount % RANDOM_COLORS.length];
+                
+                runFloodFill(targetX, targetY, fillColor);
+                
+                solvedCount++;
+                scoreDisplay.innerText = `${solvedCount} / 20`;
+                showSuccess();
+                closeModal();
+                
+                if (solvedCount === 20) {
+                    alert("Құттықтаймыз! Сіз Сержанды толық бояп шықтыңыз!");
+                }
+            } else {
+                currentAttempts++;
+                const content = document.getElementById('modalContent');
+                content.classList.add('shake');
+                setTimeout(() => content.classList.remove('shake'), 400);
+                
+                if (currentAttempts >= 4) {
+                    hintArea.innerText = "Көмек: Жауабы — " + questions[solvedCount].a;
+                }
+            }
+        }
+
+        function runFloodFill(startX, startY, fillColorHex) {
+            isProcessing = true;
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pixels = imageData.data;
+
+            const rFill = parseInt(fillColorHex.slice(1, 3), 16);
+            const gFill = parseInt(fillColorHex.slice(3, 5), 16);
+            const bFill = parseInt(fillColorHex.slice(5, 7), 16);
+
+            let stack = [[startX, startY]];
+            const visited = new Uint8Array(canvas.width * canvas.height);
+
+            while (stack.length > 0) {
+                let node = stack.pop();
+                let x = node[0];
+                let y = node[1];
+                let pos = (y * canvas.width + x) * 4;
+
+                if (x < 0 || x >= canvas.width || y < 0 || y >= canvas.height) continue;
+                if (visited[y * canvas.width + x]) continue;
+
+                let r = pixels[pos];
+                let g = pixels[pos+1];
+                let b = pixels[pos+2];
+
+                // Контурды сақтау (қара сызықтар)
+                if (r < 100 && g < 100 && b < 100) continue;
+                
+                pixels[pos] = rFill;
+                pixels[pos+1] = gFill;
+                pixels[pos+2] = bFill;
+                pixels[pos+3] = 255;
+                visited[y * canvas.width + x] = 1;
+
+                stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+            }
+
+            ctx.putImageData(imageData, 0, 0);
+            isProcessing = false;
+        }
+
+        answerInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') checkAnswer();
+        });
+    </script>
+</body>
+</html>
